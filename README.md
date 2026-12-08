@@ -13,7 +13,7 @@ Below 900px wide the mobile layout is used (Figma frames at 420 = iPhone Air), a
 ## Setup
 
 1. **Form destination**: `assets/app.js` › `CONFIG.FORM_ENDPOINT` = the Google Apps Script web-app URL (`…/exec`). The script is kept outside this repo. Until it is set, the form only moves to the thank-you page and sends nothing.
-2. Search indexing is on (no `noindex`).
+2. Search indexing is on for `index.html` and `task.html`; `thanks.html` keeps `noindex`.
 
 ## Security
 
