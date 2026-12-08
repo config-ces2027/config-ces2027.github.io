@@ -8,6 +8,27 @@ const CONFIG = {
   YOUTUBE_CHANNEL: 'https://www.youtube.com/@config_intelligence_inc',
 };
 
+/* ---------- tab storage with an expiry: a booth kiosk must not show the last visitor's answers ---------- */
+const SENT_TTL = 15 * 60 * 1000;    // thanks page + “Fix it”
+const DRAFT_TTL = 30 * 60 * 1000;   // half-typed form
+const store = {
+  get(key, ttl) {
+    try {
+      const o = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (o && o.v && typeof o.t === 'number' && Date.now() - o.t < ttl) return o.v;
+      sessionStorage.removeItem(key);   // old format or expired
+    } catch {}
+    return null;
+  },
+  set(key, v) { try { sessionStorage.setItem(key, JSON.stringify({ v, t: Date.now() })); } catch {} },
+  del(key) { try { sessionStorage.removeItem(key); } catch {} },
+};
+// the start page and “Back to start” end a visit
+if (document.body.classList.contains('page-b1')) store.del('config-ces2027-task-sent');
+document.querySelectorAll('[data-end-visit]').forEach((a) => a.addEventListener('click', () => {
+  store.del('config-ces2027-task-sent'); store.del('config-ces2027-task-draft');
+}));
+
 /* ---------- YouTube facade: the whole thumbnail plays; iframe loads only after a tap ---------- */
 const PLAY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.15 4.7 19.15 12 7.15 19.3Z" fill="#F6F8FB"/></svg>';
 
@@ -139,7 +160,8 @@ const form = document.querySelector('#task-form');
 if (form) {
   const DRAFT = 'config-ces2027-task-draft';
   const SENT = 'config-ces2027-task-sent';   // last sent copy: B4 shows the email, “Fix it” brings it back
-  const fields = [...form.querySelectorAll('input, textarea')];
+  const fields = [...form.querySelectorAll('input:not([name="website"]), textarea')];
+  const trap = form.querySelector('input[name="website"]');   // bots fill it, people never see it
   const summary = form.querySelector('.form-error');
   const submit = form.querySelector('button[type="submit"]');
   const JOB_MIN = 30; // characters, so a quick "test" or "pick and place" can't slip through
@@ -167,10 +189,10 @@ if (form) {
 
   // keep what people typed if they leave the page by accident (tab only, cleared after sending)
   const editing = new URLSearchParams(location.search).has('edit');
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(editing ? SENT : DRAFT) || sessionStorage.getItem(DRAFT) || '{}');
+  {
+    const saved = (editing && store.get(SENT, SENT_TTL)) || store.get(DRAFT, DRAFT_TTL) || {};
     fields.forEach((f) => { if (saved[f.name]) { f.value = saved[f.name]; f.dispatchEvent(new Event('sync')); } });
-  } catch {}
+  }
 
   // The job: live count up to the minimum (the helper keeps its place, so nothing moves)
   const job = form.querySelector('#job');
@@ -180,7 +202,8 @@ if (form) {
   showCount();
 
   if (editing) { const em = form.querySelector('#email'); em.focus(); em.select(); }
-  const saveDraft = () => { try { sessionStorage.setItem(DRAFT, JSON.stringify(Object.fromEntries(fields.map((f) => [f.name, f.value])))); } catch {} };
+  const values = () => Object.fromEntries(fields.map((f) => [f.name, f.value]));
+  const saveDraft = () => store.set(DRAFT, values());
 
   fields.forEach((f) => {
     f.addEventListener('input', () => { saveDraft(); if (ui(f).getAttribute('aria-invalid') === 'true') check(f); });
@@ -192,22 +215,33 @@ if (form) {
     summary.textContent = '';
     const bad = fields.filter((f) => !check(f));
     if (bad.length) { const first = ui(bad[0]); first.focus(); first.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
-    const data = new FormData(form);
-    data.append('submitted_at', new Date().toISOString());
-    data.append('page', location.href);
+    const sent = values();
+    const done = () => { store.set(SENT, sent); store.del(DRAFT); location.href = 'thanks.html'; };
+    if (trap && trap.value) { done(); return; }   // a bot: look sent, send nothing
+    const data = new URLSearchParams(sent);
+    data.append('website', '');
+    data.append('page', location.origin + location.pathname);
     const label = submit.textContent;
     submit.disabled = true; submit.textContent = 'Sending…';
+    const fail = (msg) => { submit.disabled = false; submit.textContent = label; summary.textContent = msg; };
+    if (!CONFIG.FORM_ENDPOINT) {
+      console.warn('[preview] FORM_ENDPOINT is empty: this submission was not sent anywhere.');
+      done(); return;
+    }
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 20000);
     try {
-      if (CONFIG.FORM_ENDPOINT) {
-        await fetch(CONFIG.FORM_ENDPOINT, { method: 'POST', mode: 'no-cors', body: new URLSearchParams(data) });
-      } else {
-        console.warn('[preview] FORM_ENDPOINT is empty: this submission was not sent anywhere.');
-      }
-      try { sessionStorage.setItem(SENT, JSON.stringify(Object.fromEntries(fields.map((f) => [f.name, f.value])))); sessionStorage.removeItem(DRAFT); } catch {}
-      location.href = 'thanks.html';
-    } catch (x) {
-      submit.disabled = false; submit.textContent = label;
-      summary.textContent = 'We couldn’t send this. Check your connection and try again, or find us at the booth.';
+      // a plain form post, so the browser sends no preflight; the script answers {ok:true} or {ok:false, error}
+      const res = await fetch(CONFIG.FORM_ENDPOINT, { method: 'POST', body: data, signal: stop.signal, credentials: 'omit', redirect: 'follow' });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && out.ok) { done(); return; }
+      if (out.error === 'busy') fail('Too many messages right now. Wait a minute and try again, or find us at the booth.');
+      else if (out.error === 'invalid') fail('Something in the form looks off. Check each field and try again.');
+      else fail('We couldn’t send this. Try again, or find us at the booth.');
+    } catch {
+      fail('We couldn’t send this. Check your connection and try again, or find us at the booth.');
+    } finally {
+      clearTimeout(timer);
     }
   });
 }
@@ -215,8 +249,7 @@ if (form) {
 /* ---------- thanks (B4): show where we'll reply, so a mistyped email can be fixed ---------- */
 const sentTo = document.querySelector('.sent-to');
 if (sentTo) {
-  let email = '';
-  try { email = (JSON.parse(sessionStorage.getItem('config-ces2027-task-sent') || '{}').email || '').trim(); } catch {}
+  const email = String((store.get('config-ces2027-task-sent', SENT_TTL) || {}).email || '').trim();
   if (email) {
     sentTo.querySelector('.sent-email').textContent = email;
     sentTo.hidden = false;

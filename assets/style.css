@@ -158,6 +158,7 @@ img, svg { display: block; }
 .player .placeholder { position: absolute; left: 16px; bottom: 16px; font: 500 14px/20px 'Switzer', sans-serif; color: var(--prose); pointer-events: none; }
 .more-yt-mobile { margin-top: 8px; padding: 12px 0; align-self: flex-start; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.trap { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }   /* bot bait: off screen, out of tab order */
 .caption { display: flex; flex-direction: column; gap: 2px; }
 
 /* ---------- form fields ---------- */
