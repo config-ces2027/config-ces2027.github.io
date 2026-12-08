@@ -3,7 +3,7 @@
 const CONFIG = {
   // Google Apps Script web-app URL that emails the team (and keeps a sheet copy).
   // Empty = submissions are NOT sent anywhere (preview only).
-  FORM_ENDPOINT: '',
+  FORM_ENDPOINT: 'https://script.google.com/macros/s/AKfycbzhWcCrsEJ1LsORya2ENeSmOvIDu0h4gkUQRgNpvo6oCAm7W420NgZwy8Ot4bP9EvUcXw/exec',
   // Config's YouTube channel for "More on YouTube". Empty = link hidden.
   YOUTUBE_CHANNEL: 'https://www.youtube.com/@config_intelligence_inc',
 };
